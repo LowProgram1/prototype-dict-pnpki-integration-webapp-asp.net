@@ -1,0 +1,170 @@
+@page "/templates"
+@using DigiSign.Application.Interfaces
+@using DigiSign.Domain.Entities
+@inject ISigningTemplateRepository TemplateRepo
+@inject ISignerRepository SignerRepo
+@inject IJSRuntime JS
+@rendermode InteractiveServer
+
+<PageTitle>Signing Templates</PageTitle>
+<h1 class="mb-4">Signing Templates</h1>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header fw-semibold">New Template</div>
+    <div class="card-body">
+        <form @onsubmit="HandleAdd" @onsubmit:preventDefault>
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label">Template Name</label>
+                    <input class="form-control" @bind="_form.Name" placeholder="Standard Contract" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Anchor Text</label>
+                    <input class="form-control" @bind="_form.AnchorText" placeholder="[[SIGN_HERE]]" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Assigned Signer</label>
+                    <select class="form-select" @bind="_form.SignerId">
+                        <option value="0">— select signer —</option>
+                        @foreach (var s in _signers)
+                        {
+                            <option value="@s.Id">@s.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">Description</label>
+                    <input class="form-control" @bind="_form.Description" placeholder="Optional description" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Signature Width (pt)</label>
+                    <input class="form-control" type="number" @bind="_form.SignatureWidth" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Signature Height (pt)</label>
+                    <input class="form-control" type="number" @bind="_form.SignatureHeight" />
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary mt-3" disabled="@_isBusy">
+                @if (_isBusy) { <span class="spinner-border spinner-border-sm me-1"></span> }
+                Save Template
+            </button>
+        </form>
+    </div>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-header fw-semibold">Existing Templates</div>
+    <div class="card-body p-0">
+        @if (!_templates.Any())
+        {
+            <p class="text-muted p-3 mb-0">No templates yet.</p>
+        }
+        else
+        {
+            <table class="table table-hover mb-0">
+                <thead class="table-light">
+                    <tr><th>Name</th><th>Anchor</th><th>Signer</th><th>Size (pt)</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var t in _templates)
+                    {
+                        <tr>
+                            <td>@t.Name</td>
+                            <td><code>@t.AnchorText</code></td>
+                            <td>@t.Signer.Name</td>
+                            <td>@t.SignatureWidth × @t.SignatureHeight</td>
+                            <td>
+                                <button class="btn btn-sm btn-outline-danger"
+                                        @onclick="() => HandleDelete(t.Id)">
+                                    Remove
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+</div>
+
+@code {
+    private IEnumerable<SigningTemplate> _templates = [];
+    private IEnumerable<Signer> _signers = [];
+    private bool _isBusy;
+    private readonly TemplateFormModel _form = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _signers = await SignerRepo.GetAllAsync();
+        _templates = await TemplateRepo.GetAllAsync();
+    }
+
+    private async Task HandleAdd()
+    {
+        if (string.IsNullOrWhiteSpace(_form.Name))
+        {
+            await globalShowToast("Template name is required.", "warning"); return;
+        }
+        if (string.IsNullOrWhiteSpace(_form.AnchorText))
+        {
+            await globalShowToast("Anchor text is required.", "warning"); return;
+        }
+        if (_form.SignerId == 0)
+        {
+            await globalShowToast("Please assign a signer.", "warning"); return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            await TemplateRepo.AddAsync(new SigningTemplate
+            {
+                Name = _form.Name,
+                Description = _form.Description,
+                AnchorText = _form.AnchorText,
+                SignerId = _form.SignerId,
+                SignatureWidth = _form.SignatureWidth,
+                SignatureHeight = _form.SignatureHeight
+            });
+            _templates = await TemplateRepo.GetAllAsync();
+            _form.Reset();
+            await globalShowToast("Template saved.", "success");
+        }
+        catch (Exception ex)
+        {
+            await globalShowToast($"Error: {ex.Message}", "danger");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task HandleDelete(int id)
+    {
+        await TemplateRepo.SoftDeleteAsync(id);
+        _templates = await TemplateRepo.GetAllAsync();
+        await globalShowToast("Template removed.", "success");
+    }
+
+    private ValueTask globalShowToast(string message, string type) =>
+        JS.InvokeVoidAsync("globalShowToast", message, type);
+
+    private sealed class TemplateFormModel
+    {
+        public string Name { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+        public string AnchorText { get; set; } = "[[SIGN_HERE]]";
+        public int SignerId { get; set; }
+        public float SignatureWidth { get; set; } = 200f;
+        public float SignatureHeight { get; set; } = 80f;
+
+        public void Reset()
+        {
+            Name = string.Empty; Description = string.Empty;
+            AnchorText = "[[SIGN_HERE]]"; SignerId = 0;
+            SignatureWidth = 200f; SignatureHeight = 80f;
+        }
+    }
+}

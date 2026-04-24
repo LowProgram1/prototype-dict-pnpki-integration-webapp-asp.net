@@ -1,0 +1,439 @@
+@page "/signers"
+@using DigiSign.Application.DTOs
+@using DigiSign.Application.Interfaces
+@using DigiSign.Domain.Entities
+@inject ISignerRepository SignerRepo
+@inject ICertificateService CertService
+@inject IJSRuntime JS
+@rendermode InteractiveServer
+
+<PageTitle>Signers</PageTitle>
+<h1 class="mb-4">Signers</h1>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header fw-semibold">Add Signer</div>
+    <div class="card-body">
+        <form @onsubmit="HandleAdd" @onsubmit:preventDefault>
+            <div class="row g-3">
+
+                <div class="col-md-4">
+                    <label class="form-label">Full Name</label>
+                    <input class="form-control" @bind="_form.Name" placeholder="Juan dela Cruz" />
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Email</label>
+                    <input class="form-control" type="email" @bind="_form.Email"
+                           placeholder="juan@agency.gov.ph" />
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Certificate Password</label>
+                    <div class="input-group">
+                        <input class="form-control"
+                               type="@(_showPassword ? "text" : "password")"
+                               value="@_form.Password"
+                               @oninput="OnPasswordInput"
+                               placeholder="Min. 8 alphanumeric chars" />
+                        <button type="button" class="btn btn-outline-secondary"
+                                @onclick="() => _showPassword = !_showPassword"
+                                title="@(_showPassword ? "Hide password" : "Show password")">
+                            @if (_showPassword)
+                            {
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+                                    <path d="M13.359 11.238C15.06 9.72 16 8 16 8s-3-5.5-8-5.5a7 7 0 0 0-2.79.588l.77.771A6 6 0 0 1 8 3.5c2.12 0 3.879 1.168 5.168 2.457A13 13 0 0 1 14.828 8q-.086.13-.195.288c-.335.48-.83 1.12-1.465 1.755q-.247.248-.517.486z"/>
+                                    <path d="M11.297 9.176a3.5 3.5 0 0 0-4.474-4.474l.823.823a2.5 2.5 0 0 1 2.829 2.829zm-2.943 1.299.822.822a3.5 3.5 0 0 1-4.474-4.474l.823.823a2.5 2.5 0 0 0 2.829 2.829"/>
+                                    <path d="M3.35 5.47q-.27.24-.518.487A13 13 0 0 0 1.172 8l.195.288c.335.48.83 1.12 1.465 1.755C4.121 11.332 5.881 12.5 8 12.5c.716 0 1.39-.133 2.02-.36l.77.772A7 7 0 0 1 8 13.5C3 13.5 0 8 0 8s.939-1.721 2.641-3.238l.708.709"/>
+                                    <path fill-rule="evenodd" d="M13.646 14.354l-12-12 .708-.708 12 12z"/>
+                                </svg>
+                            }
+                            else
+                            {
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+                                    <path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8M1.173 8a13 13 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5s3.879 1.168 5.168 2.457A13 13 0 0 1 14.828 8q-.086.13-.195.288c-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5s-3.879-1.168-5.168-2.457A13 13 0 0 1 1.172 8z"/>
+                                    <path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0"/>
+                                </svg>
+                            }
+                        </button>
+                    </div>
+                    @if (!string.IsNullOrEmpty(_form.Password))
+                    {
+                        @if (!IsPasswordValid)
+                        {
+                            <div class="mt-1">
+                                @if (_form.Password.Length < 8)
+                                {
+                                    <small class="text-danger d-block">Must be at least 8 characters.</small>
+                                }
+                                @if (!_form.Password.Any(char.IsLetter))
+                                {
+                                    <small class="text-danger d-block">Must contain at least one letter.</small>
+                                }
+                                @if (!_form.Password.Any(char.IsDigit))
+                                {
+                                    <small class="text-danger d-block">Must contain at least one number.</small>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <small class="text-success d-block mt-1">Password meets requirements.</small>
+                        }
+                    }
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label">PFX / P12 Certificate</label>
+                    <InputFile class="form-control" OnChange="OnCertSelected"
+                               accept=".pfx,.p12,application/x-pkcs12,application/pkcs12" />
+                    @if (_certInfo is not null)
+                    {
+                        <div class="mt-2 alert @(_certInfo.IsValid ? "alert-success" : "alert-danger") py-2 mb-0">
+                            <strong>Subject:</strong> @_certInfo.Subject<br />
+                            <strong>Issuer:</strong> @_certInfo.Issuer<br />
+                            <strong>Expires:</strong> @_certInfo.NotAfter.ToLocalTime().ToString("dd MMM yyyy HH:mm")
+                            @if (!_certInfo.IsValid)
+                            {
+                                <span class="ms-2 badge bg-danger">EXPIRED</span>
+                            }
+                        </div>
+                    }
+                    else if (_certParseError is not null)
+                    {
+                        <div class="mt-2 alert alert-danger py-2 mb-0">
+                            <strong>Could not read certificate:</strong> @_certParseError
+                        </div>
+                    }
+                    else if (_certBytes is not null)
+                    {
+                        <small class="text-muted d-block mt-1">
+                            File loaded (@(_certBytes.Length / 1024) KB) — enter the password above to verify.
+                        </small>
+                    }
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label">
+                        Signature Image <span class="text-muted fw-normal">(PNG / JPG, max 500 KB)</span>
+                    </label>
+                    <InputFile class="form-control" OnChange="OnSignatureImageSelected"
+                               accept="image/png,image/jpeg,.png,.jpg,.jpeg" />
+
+                    @if (_signatureImageError is not null)
+                    {
+                        <small class="text-danger d-block mt-1">@_signatureImageError</small>
+                    }
+
+                    @{
+                        var previewUrl = GetImagePreviewUrl();
+                    }
+                    @if (previewUrl is not null)
+                    {
+                        <div class="mt-2 border rounded p-1 d-inline-block bg-light">
+                            <img src="@previewUrl" alt="Signature preview"
+                                 style="max-height:80px; max-width:300px; object-fit:contain;" />
+                        </div>
+                        <small class="text-muted d-block mt-1">
+                            @(_signatureImageBytes!.Length / 1024) KB
+                        </small>
+                    }
+                    else if (_signatureImageBytes is null)
+                    {
+                        <small class="text-muted d-block mt-1">
+                            Optional — if omitted, a text-only signature block will be used.
+                        </small>
+                    }
+                </div>
+
+            </div>
+
+            <button type="submit" class="btn btn-primary mt-3" disabled="@_isBusy">
+                @if (_isBusy)
+                {
+                    <span class="spinner-border spinner-border-sm me-1"></span>
+                }
+                Save Signer
+            </button>
+        </form>
+    </div>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-header fw-semibold">Registered Signers</div>
+    <div class="card-body p-0">
+        @if (!_signers.Any())
+        {
+            <p class="text-muted p-3 mb-0">No signers registered yet.</p>
+        }
+        else
+        {
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Name</th>
+                        <th>Email</th>
+                        <th>Certificate Subject</th>
+                        <th>Expires</th>
+                        <th>Sig. Image</th>
+                        <th>Status</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var s in _signers)
+                    {
+                        var expired = DateTime.UtcNow > s.CertificateExpiry;
+                        <tr>
+                            <td>@s.Name</td>
+                            <td>@s.Email</td>
+                            <td><small class="text-break">@s.CertificateSubject</small></td>
+                            <td>@s.CertificateExpiry.ToLocalTime().ToString("dd MMM yyyy")</td>
+                            <td>
+                                @if (s.SignatureImage is { Length: > 0 })
+                                {
+                                    <img src="data:@s.SignatureImageContentType;base64,@Convert.ToBase64String(s.SignatureImage)"
+                                         alt="sig" style="max-height:40px; max-width:100px; object-fit:contain;" />
+                                }
+                                else
+                                {
+                                    <span class="text-muted small">None</span>
+                                }
+                            </td>
+                            <td>
+                                <span class="badge @(expired ? "bg-danger" : "bg-success")">
+                                    @(expired ? "Expired" : "Valid")
+                                </span>
+                            </td>
+                            <td>
+                                <button class="btn btn-sm btn-outline-danger"
+                                        @onclick="() => HandleDelete(s.Id)">
+                                    Remove
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+</div>
+
+@code {
+    private IEnumerable<Signer> _signers = [];
+    private CertificateInfoDto? _certInfo;
+    private byte[]? _certBytes;
+    private string? _certParseError;
+    private byte[]? _signatureImageBytes;
+    private string _signatureImageContentType = string.Empty;
+    private string? _signatureImageError;
+    private bool _showPassword;
+    private bool _isBusy;
+
+    private readonly SignerFormModel _form = new();
+
+    private bool IsPasswordValid =>
+        _form.Password.Length >= 8
+        && _form.Password.Any(char.IsLetter)
+        && _form.Password.Any(char.IsDigit);
+
+    protected override async Task OnInitializedAsync() =>
+        _signers = await SignerRepo.GetAllAsync();
+
+    // ── Certificate upload ───────────────────────────────────────────────────
+
+    private async Task OnCertSelected(InputFileChangeEventArgs e)
+    {
+        _certInfo = null;
+        _certBytes = null;
+        _certParseError = null;
+
+        try
+        {
+            using var ms = new MemoryStream();
+            await e.File.OpenReadStream(5 * 1024 * 1024).CopyToAsync(ms);
+            _certBytes = ms.ToArray();
+        }
+        catch (Exception ex)
+        {
+            _certParseError = $"Could not read file: {ex.Message}";
+            StateHasChanged();
+            return;
+        }
+
+        TryParseCertificate();
+        StateHasChanged();
+    }
+
+    private Task OnPasswordInput(ChangeEventArgs e)
+    {
+        _form.Password = e.Value?.ToString() ?? string.Empty;
+        _certInfo = null;
+        _certParseError = null;
+        if (_certBytes is not null) TryParseCertificate();
+        return Task.CompletedTask;
+    }
+
+    private void TryParseCertificate()
+    {
+        _certParseError = null;
+        if (_certBytes is null || string.IsNullOrWhiteSpace(_form.Password)) return;
+        try
+        {
+            _certInfo = CertService.ExtractMetadata(_certBytes, _form.Password);
+        }
+        catch (Exception ex)
+        {
+            _certInfo = null;
+            _certParseError = ex.InnerException?.Message ?? ex.Message;
+        }
+    }
+
+    // ── Signature image upload ───────────────────────────────────────────────
+
+    private async Task OnSignatureImageSelected(InputFileChangeEventArgs e)
+    {
+        _signatureImageBytes = null;
+        _signatureImageError = null;
+        _signatureImageContentType = string.Empty;
+
+        var file = e.File;
+        const long maxBytes = 500 * 1024; // 500 KB
+
+        if (file.Size > maxBytes)
+        {
+            _signatureImageError = $"Image exceeds 500 KB limit ({file.Size / 1024} KB uploaded).";
+            return;
+        }
+
+        var allowed = new[] { "image/png", "image/jpeg" };
+        if (!allowed.Contains(file.ContentType, StringComparer.OrdinalIgnoreCase))
+        {
+            _signatureImageError = "Only PNG and JPG/JPEG files are accepted.";
+            return;
+        }
+
+        try
+        {
+            using var ms = new MemoryStream();
+            await file.OpenReadStream(maxBytes).CopyToAsync(ms);
+            _signatureImageBytes = ms.ToArray();
+            _signatureImageContentType = file.ContentType;
+        }
+        catch (Exception ex)
+        {
+            _signatureImageError = $"Could not read image: {ex.Message}";
+        }
+
+        StateHasChanged();
+    }
+
+    // ── Image preview ────────────────────────────────────────────────────────
+
+    // TODO (your contribution): implement this method.
+    // Convert _signatureImageBytes + _signatureImageContentType into a
+    // base64 data URL so the <img> tag can render it inline.
+    // Return null when no image has been loaded.
+    //
+    // Format:  "data:{contentType};base64,{base64String}"
+    // Example: "data:image/png;base64,iVBORw0KGgo..."
+    private string? GetImagePreviewUrl()
+    {
+        if (_signatureImageBytes is null or { Length: 0 }) return null;
+        var base64 = Convert.ToBase64String(_signatureImageBytes);
+        return $"data:{_signatureImageContentType};base64,{base64}";
+    }
+
+    // ── Save ─────────────────────────────────────────────────────────────────
+
+    private async Task HandleAdd()
+    {
+        if (string.IsNullOrWhiteSpace(_form.Name) || string.IsNullOrWhiteSpace(_form.Email))
+        {
+            await globalShowToast("Name and Email are required.", "warning"); return;
+        }
+        if (!IsPasswordValid)
+        {
+            await globalShowToast("Password must be at least 8 alphanumeric characters.", "warning"); return;
+        }
+        if (_certBytes is null)
+        {
+            await globalShowToast("Please select a PFX / P12 certificate file.", "warning"); return;
+        }
+        if (_certInfo is null)
+        {
+            TryParseCertificate();
+            if (_certInfo is null)
+            {
+                await globalShowToast(
+                    _certParseError is not null
+                        ? $"Certificate error: {_certParseError}"
+                        : "Certificate could not be read — verify the password is correct.",
+                    "danger");
+                return;
+            }
+        }
+
+        _isBusy = true;
+        try
+        {
+            var signer = new Signer
+            {
+                Name                    = _form.Name,
+                Email                   = _form.Email,
+                CertificateData         = _certBytes,
+                CertificatePassword     = _form.Password,
+                CertificateSubject      = _certInfo.Subject,
+                CertificateIssuer       = _certInfo.Issuer,
+                CertificateSerialNumber = _certInfo.SerialNumber,
+                CertificateNotBefore    = _certInfo.NotBefore,
+                CertificateExpiry       = _certInfo.NotAfter,
+                SignatureImage          = _signatureImageBytes,
+                SignatureImageContentType = _signatureImageContentType
+            };
+
+            await SignerRepo.AddAsync(signer);
+            _signers = await SignerRepo.GetAllAsync();
+
+            _form.Reset();
+            _certInfo = null;
+            _certBytes = null;
+            _certParseError = null;
+            _signatureImageBytes = null;
+            _signatureImageContentType = string.Empty;
+
+            await globalShowToast("Signer saved successfully.", "success");
+        }
+        catch (Exception ex)
+        {
+            await globalShowToast($"Save failed: {ex.Message}", "danger");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task HandleDelete(int id)
+    {
+        await SignerRepo.SoftDeleteAsync(id);
+        _signers = await SignerRepo.GetAllAsync();
+        await globalShowToast("Signer removed.", "success");
+    }
+
+    private ValueTask globalShowToast(string message, string type) =>
+        JS.InvokeVoidAsync("globalShowToast", message, type);
+
+    private sealed class SignerFormModel
+    {
+        public string Name     { get; set; } = string.Empty;
+        public string Email    { get; set; } = string.Empty;
+        public string Password { get; set; } = string.Empty;
+
+        public void Reset()
+        {
+            Name = string.Empty;
+            Email = string.Empty;
+            Password = string.Empty;
+        }
+    }
+}

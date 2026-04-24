@@ -1,0 +1,16 @@
+@inherits LayoutComponentBase
+
+<div id="toast-container" class="position-fixed bottom-0 end-0 p-3" style="z-index:9999"></div>
+
+<nav class="navbar navbar-dark bg-primary px-4 mb-4">
+    <a class="navbar-brand fw-bold" href="/">DigiSign</a>
+    <div class="d-flex gap-3">
+        <a class="nav-link text-white" href="/sign">Sign Document</a>
+        <a class="nav-link text-white" href="/signers">Signers</a>
+        <a class="nav-link text-white" href="/templates">Templates</a>
+    </div>
+</nav>
+
+<main class="container">
+    @Body
+</main>

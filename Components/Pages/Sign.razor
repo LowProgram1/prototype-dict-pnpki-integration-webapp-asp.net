@@ -1,0 +1,153 @@
+@page "/sign"
+@using DigiSign.Application.DTOs
+@using DigiSign.Application.Interfaces
+@using DigiSign.Domain.Entities
+@inject IPdfService PdfService
+@inject ISigningTemplateRepository TemplateRepo
+@inject IJSRuntime JS
+@rendermode InteractiveServer
+
+<PageTitle>Sign Document</PageTitle>
+<h1 class="mb-4">Sign Document</h1>
+
+<div class="card shadow-sm">
+    <div class="card-body">
+        <form @onsubmit="HandleSign" @onsubmit:preventDefault>
+
+            <div class="mb-3">
+                <label class="form-label fw-semibold">PDF Document</label>
+                <InputFile class="form-control" OnChange="OnPdfSelected" accept=".pdf" />
+                @if (!string.IsNullOrEmpty(_pdfFileName))
+                {
+                    <small class="text-muted">Selected: @_pdfFileName</small>
+                }
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label fw-semibold">Signing Template</label>
+                <select class="form-select" @bind="_selectedTemplateId">
+                    <option value="0">— select a template —</option>
+                    @foreach (var t in _templates)
+                    {
+                        <option value="@t.Id">@t.Name (@t.AnchorText) — @t.Signer.Name</option>
+                    }
+                </select>
+            </div>
+
+            <div class="mb-3 form-check">
+                <input type="checkbox" class="form-check-input" id="chkIncludeDate" @bind="_includeDate" />
+                <label class="form-check-label" for="chkIncludeDate">
+                    Include date stamp in signature block
+                </label>
+            </div>
+
+            <button type="submit" class="btn btn-primary" disabled="@_isBusy">
+                @if (_isBusy)
+                {
+                    <span class="spinner-border spinner-border-sm me-1"></span>
+                }
+                Apply Signature
+            </button>
+        </form>
+    </div>
+</div>
+
+@if (_anchorLocations.Count > 0)
+{
+    <div class="mt-3 alert alert-info">
+        <strong>Anchor detected</strong> on page @_anchorLocations[0].PageNumber
+        at (X: @_anchorLocations[0].X.ToString("F1"), Y: @_anchorLocations[0].Y.ToString("F1"))
+    </div>
+}
+
+@if (_signedPdfData is not null)
+{
+    <div class="mt-3">
+        <button class="btn btn-success" @onclick="DownloadSignedPdf">
+            Download Signed PDF
+        </button>
+    </div>
+}
+
+@code {
+    private IEnumerable<SigningTemplate> _templates = [];
+    private int _selectedTemplateId;
+    private byte[]? _pdfData;
+    private string _pdfFileName = string.Empty;
+    private byte[]? _signedPdfData;
+    private IReadOnlyList<AnchorLocationDto> _anchorLocations = [];
+    private bool _isBusy;
+    private bool _includeDate = true;
+
+    protected override async Task OnInitializedAsync() =>
+        _templates = await TemplateRepo.GetAllAsync();
+
+    private async Task OnPdfSelected(InputFileChangeEventArgs e)
+    {
+        _signedPdfData = null;
+        _anchorLocations = [];
+        var file = e.File;
+        _pdfFileName = file.Name;
+        using var ms = new MemoryStream();
+        await file.OpenReadStream(maxAllowedSize: 20 * 1024 * 1024).CopyToAsync(ms);
+        _pdfData = ms.ToArray();
+    }
+
+    private async Task HandleSign()
+    {
+        if (_pdfData is null)
+        {
+            await globalShowToast("Please select a PDF document.", "warning"); return;
+        }
+        if (_selectedTemplateId == 0)
+        {
+            await globalShowToast("Please select a signing template.", "warning"); return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            var template = await TemplateRepo.GetByIdAsync(_selectedTemplateId);
+            if (template is null) { await globalShowToast("Template not found.", "danger"); return; }
+
+            _anchorLocations = await PdfService.FindAnchorLocationsAsync(_pdfData, template.AnchorText);
+            if (_anchorLocations.Count == 0)
+            {
+                await globalShowToast($"Anchor '{template.AnchorText}' not found in document.", "danger");
+                return;
+            }
+
+            _signedPdfData = await PdfService.ApplyDigitalSignatureAsync(
+                pdfData:         _pdfData,
+                pfxData:         template.Signer.CertificateData,
+                pfxPassword:     template.Signer.CertificatePassword,
+                anchorText:      template.AnchorText,
+                signatureWidth:  template.SignatureWidth,
+                signatureHeight: template.SignatureHeight,
+                signerName:      template.Signer.Name,
+                signatureImage:  template.Signer.SignatureImage,
+                includeDate:     _includeDate);
+
+            await globalShowToast("Document signed successfully.", "success");
+        }
+        catch (Exception ex)
+        {
+            await globalShowToast($"Error: {ex.Message}", "danger");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task DownloadSignedPdf()
+    {
+        if (_signedPdfData is null) return;
+        var base64 = Convert.ToBase64String(_signedPdfData);
+        var fileName = Path.GetFileNameWithoutExtension(_pdfFileName) + "_signed.pdf";
+        await JS.InvokeVoidAsync("downloadFile", fileName, "application/pdf", base64);
+    }
+
+    private ValueTask globalShowToast(string message, string type) =>
+        JS.InvokeVoidAsync("globalShowToast", message, type);
+}

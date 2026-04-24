@@ -1,0 +1,51 @@
+@page "/"
+@rendermode InteractiveServer
+
+<PageTitle>DigiSign — DICT PNPKI</PageTitle>
+
+<div class="text-center mt-5">
+    <h1 class="display-5 fw-bold">DigiSign</h1>
+    <p class="lead text-muted">DICT PNPKI Digital Signature Automation Prototype</p>
+    <hr class="my-4 w-25 mx-auto" />
+    <div class="d-flex justify-content-center gap-3 flex-wrap">
+        <a href="/signers" class="btn btn-primary btn-lg">Manage Signers</a>
+        <a href="/templates" class="btn btn-outline-primary btn-lg">Manage Templates</a>
+        <a href="/sign" class="btn btn-success btn-lg">Sign a Document</a>
+    </div>
+</div>
+
+<div class="row mt-5 g-4">
+    <div class="col-md-4">
+        <div class="card h-100 border-0 shadow-sm">
+            <div class="card-body">
+                <h5 class="card-title">1. Register a Signer</h5>
+                <p class="card-text text-muted">
+                    Upload a PFX/P12 certificate. The system extracts the Subject and Expiry
+                    automatically and stores the certificate securely in SQL Server.
+                </p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card h-100 border-0 shadow-sm">
+            <div class="card-body">
+                <h5 class="card-title">2. Create a Template</h5>
+                <p class="card-text text-muted">
+                    Map an anchor text (e.g. <code>[[SIGN_HERE]]</code>) to a signer and
+                    define the signature box dimensions in PDF points.
+                </p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card h-100 border-0 shadow-sm">
+            <div class="card-body">
+                <h5 class="card-title">3. Sign a Document</h5>
+                <p class="card-text text-muted">
+                    Upload a PDF. The engine detects the anchor, replaces it with a
+                    cryptographic PKCS#7 signature, and returns the signed file for download.
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
